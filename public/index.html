@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Annuity Income Estimator</title>
+<style>
+  body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:56rem;padding:0 1rem;line-height:1.55;color:#1a1515}
+  label{display:block;font-weight:600;margin-top:1rem}
+  input,select{min-height:2.5rem;font-size:1rem;padding:.35rem .5rem;width:100%;box-sizing:border-box}
+  button{min-height:2.75rem;font-size:1rem;font-weight:700;margin-top:1.25rem;padding:.5rem 1.25rem;cursor:pointer}
+  :focus-visible{outline:3px solid #b3121a;outline-offset:2px}
+  table{border-collapse:collapse;width:100%;margin-top:1rem}
+  th,td{border:1px solid #ccc;padding:.5rem;text-align:left}
+  .note{background:#f7f5f2;border-left:4px solid #b3121a;padding:.75rem 1rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Annuity Income Estimator</h1>
+  <p class="note">Illustrative sample rates only — not a quote, not financial or insurance advice. No real customer data.</p>
+  <form id="form">
+    <label for="premium">Premium ($)</label><input id="premium" type="number" min="1" value="200000" required />
+    <label for="currentAge">Current age</label><input id="currentAge" type="number" min="18" max="95" value="60" required />
+    <label for="startAge">Income start age</label><input id="startAge" type="number" min="50" max="95" value="65" required />
+    <label for="option">Payout option</label>
+    <select id="option">
+      <option value="life-only">Life only</option>
+      <option value="life-10-certain" selected>Life with 10 years certain</option>
+      <option value="life-20-certain">Life with 20 years certain</option>
+      <option value="joint-100">Joint &amp; 100% survivor</option>
+      <option value="joint-75">Joint &amp; 75% survivor</option>
+    </select>
+    <label for="cola">Annual cost-of-living adjustment</label>
+    <select id="cola"><option value="0">0% (level payments)</option><option value="2">2%</option><option value="3">3%</option></select>
+    <label for="growth">Assumed growth during deferral (%/year)</label><input id="growth" type="number" min="0" max="10" step="0.5" value="3" required />
+    <label for="desired">Desired monthly income ($)</label><input id="desired" type="number" min="0" value="2500" required />
+    <label for="other">Other monthly income, e.g. Social Security ($)</label><input id="other" type="number" min="0" value="1800" required />
+    <button type="submit">Estimate income</button>
+  </form>
+  <section id="results" aria-live="polite" aria-label="Estimate results"></section>
+</main>
+<script>
+const money = (c) => "$" + (c / 100).toLocaleString(undefined, { maximumFractionDigits: 0 });
+document.getElementById("form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const v = (id) => document.getElementById(id).value;
+  const body = {
+    premiumCents: Math.round(Number(v("premium")) * 100), currentAge: Number(v("currentAge")),
+    incomeStartAge: Number(v("startAge")), option: v("option"), colaPct: Number(v("cola")),
+    deferralGrowthPct: Number(v("growth")), desiredMonthlyCents: Math.round(Number(v("desired")) * 100),
+    otherMonthlyIncomeCents: Math.round(Number(v("other")) * 100),
+  };
+  const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json();
+  const el = document.getElementById("results");
+  if (!res.ok) { el.innerHTML = "<h2>Please fix</h2><ul>" + Object.values(data.errors).map((e) => "<li>" + e + "</li>").join("") + "</ul>"; return; }
+  const a = data.analysis;
+  el.innerHTML = `<h2>Estimated income: ${money(a.monthlyCents)}/month</h2>
+    <p>${a.optionLabel}, starting at age ${body.incomeStartAge}. Premium at start ${money(a.premiumAtStartCents)},
+    payout rate ${a.payoutRatePct}%/year, break-even age ${a.breakEvenAge ?? "beyond 110"},
+    guaranteed minimum ${money(a.guaranteedMinimumCents)}, income gap ${money(a.incomeGapCents)}/month
+    (${a.coveragePct}% covered).</p>
+    <table><caption>All payout options at this start age</caption>
+    <thead><tr><th scope="col">Option</th><th scope="col">Monthly</th><th scope="col">Guaranteed minimum</th><th scope="col">Survivor monthly</th></tr></thead>
+    <tbody>${data.options.map((o) => `<tr><th scope="row">${o.label}</th><td>${money(o.monthlyCents)}</td><td>${money(o.guaranteedMinimumCents)}</td><td>${money(o.survivorMonthlyCents)}</td></tr>`).join("")}</tbody></table>
+    <table><caption>Delaying the start age</caption>
+    <thead><tr><th scope="col">Start age</th><th scope="col">Monthly</th><th scope="col">Break-even age</th></tr></thead>
+    <tbody>${data.sensitivity.map((s) => `<tr><th scope="row">${s.startAge}</th><td>${money(s.monthlyCents)}</td><td>${s.breakEvenAge ?? "—"}</td></tr>`).join("")}</tbody></table>`;
+});
+</script>
+</body>
+</html>
